@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1116">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Odak">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+<title>Odak</title>
+</head>
+<body>
+<main id="app">
+  <header>
+    <div id="tarih"></div>
+    <div id="saat"></div>
+  </header>
+  <section id="simdi" class="tab on"></section>
+  <section id="bugun" class="tab"></section>
+  <section id="hafta" class="tab"></section>
+  <section id="plan" class="tab">
+    <div class="card">
+      <h2>Plan yükle</h2>
+      <p>Plan kodunu buraya yapıştır. Plan sadece bu telefonda saklanır.</p>
+      <textarea id="kod" rows="6" spellcheck="false" autocapitalize="off" autocorrect="off"
+        placeholder='{"gunler": { ... }}'></textarea>
+      <div class="dugmeler">
+        <button class="d" data-act="yapistir">📋 Panodan yapıştır</button>
+        <button class="d" data-act="yukle">⬆️ Yükle</button>
+      </div>
+      <div id="mesaj" class="msg"></div>
+    </div>
+    <div class="card">
+      <h2>Takvim bildirimleri</h2>
+      <p>Bugünden sonraki blokları Takvim dosyası olarak paylaş. Paylaş menüsünde "Dosyalara Kaydet"i seç, Dosyalar'da dosyaya dokun ve "Tümünü Ekle"yi seç.</p>
+      <button class="kopya" data-act="takvim">📅 Takvim dosyasını paylaş</button>
+    </div>
+    <div class="card">
+      <h2>Rapor</h2>
+      <p>Son 7 günün özetini kopyalayıp Claude'a yapıştır.</p>
+      <button class="kopya" data-act="hafta-kopya">📋 Son 7 günü kopyala</button>
+    </div>
+    <div class="card">
+      <h2>Veriler</h2>
+      <p>Plan ve işaretler sadece bu cihazda durur.</p>
+      <button class="d tehlike" data-act="sil">🗑️ Planı ve işaretleri sil</button>
+    </div>
+  </section>
+</main>
+<nav class="tabs">
+  <button data-tab="simdi" class="on">Şimdi</button>
+  <button data-tab="bugun">Bugün</button>
+  <button data-tab="hafta">Hafta</button>
+  <button data-tab="plan">Plan</button>
+</nav>
+<script src="app.js"></script>
+</body>
+</html>
