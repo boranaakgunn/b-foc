@@ -167,6 +167,9 @@ textarea{font-family:ui-monospace,Menlo,monospace;font-size:12px;resize:vertical
 .odak-ekran p{color:var(--mut);max-width:420px;margin:0}
 .od-sayac{font-size:72px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--acc);letter-spacing:-.03em}
 .odak-ekran .dugmeler{width:100%;max-width:420px;margin-top:20px}
-.konfeti{position:fixed;inset:0;pointer-events:none;z-index:60;overflow:hidden}
-.konfeti i{position:absolute;top:-12px;width:8px;height:14px;border-radius:2px;animation:dus 1.6s ease-in forwards}
-@keyframes dus{to{transform:translateY(105vh) rotate(540deg);opacity:.8}}
+
+.tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;line-height:1.15;min-height:54px}
+.tabs button i{font-style:normal;font-size:17px}
+.sinav-seridi{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.sinav-seridi span{font-size:12.5px;color:var(--mut);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+.sinav-seridi b{color:var(--tx)}

@@ -125,6 +125,17 @@
         out.push({ key, date: d, yas, kat: b.kat, ders: b.ders, konu: b.konu, baslik: b.baslik, dk: b.durum === 'yarim' ? Math.ceil(b.dk / 2) : b.dk, yarim: b.durum === 'yarim' });
       }
     }
+    const tdy = plan.gunler[t];
+    if (tdy && !st.gecmis[t]) {
+      for (const b of tdy.bloklar || []) {
+        if (b.kat !== 'ders' || b.opsiyonel) continue;
+        const du = durumOf(t, b.id);
+        if (du !== 'yarim' && du !== 'yapamadi') continue;
+        const key = t + '_' + b.id;
+        if (st.cozum[key] || devirSayilir(key)) continue;
+        out.push({ key, date: t, yas: 0, kat: 'ders', ders: dersOf(b), konu: b.konu, baslik: b.baslik, dk: du === 'yarim' ? Math.ceil(sureDk(b) / 2) : sureDk(b), yarim: du === 'yarim' });
+      }
+    }
     return out;
   }
 
@@ -324,8 +335,6 @@
   const acikGun = {};
   let mesaj = { yer: '', t: '', m: '' };
 
-  const MESAJ = ['Bir blok, bir adım.', 'Karar verme, sadece uygula.', 'Plan seni düşünüyor, sen sadece yap.', 'Küçük adımlar sınavı kazandırır.', 'Telefon kapalı, kafa açık.', 'Başlamak işin yarısı.', 'Dünü yakala, bugünü kaçırma.'];
-  const gunMesaji = () => MESAJ[dateOf(bugunIso()).getDate() % MESAJ.length];
   let odak = null; // {d,id}
   let wake = null;
 
@@ -352,24 +361,6 @@
     const son = ss.length ? ss[ss.length - 1].kal - 1 : 0;
     return { fark, var: var_, gunluk: son > 0 ? kalan / son : 0, kalan };
   }
-  function zincir() {
-    let t = bugunIso(), n = 0;
-    const var1 = (d) => { const v = gunVeri(d); return v && v.bloklar.some((b) => b.kat === 'ders' && (b.durum === 'yapti' || b.durum === 'yarim')); };
-    if (!var1(t)) t = gunEkle(t, -1);
-    while (var1(t)) { n++; t = gunEkle(t, -1); }
-    return n;
-  }
-  function konfeti() {
-    const w = document.createElement('div'); w.className = 'konfeti';
-    const renk = ['#2dd4bf', '#60a5fa', '#c084fc', '#fbbf24', '#4ade80', '#fb923c'];
-    for (let i = 0; i < 28; i++) {
-      const s = document.createElement('i');
-      s.style.left = Math.random() * 100 + '%'; s.style.background = renk[i % renk.length];
-      s.style.animationDelay = Math.random() * 0.4 + 's'; s.style.animationDuration = 1.2 + Math.random() * 0.8 + 's';
-      w.appendChild(s);
-    }
-    document.body.appendChild(w); setTimeout(() => w.remove(), 2400);
-  }
   function blokDetay(d, b) {
     let h = '';
     if (b.detay) h += `<p>${esc(b.detay)}</p>`;
@@ -386,11 +377,7 @@
     const dk = now.getHours() * 60 + now.getMinutes();
     let h = '';
     const ss = sinavlar();
-    if (ss.length) {
-      h += `<div class="hero"><div class="hero-sayi">${ss[0].kal}</div><div class="hero-yazi"><b>gün kaldı</b><span>${esc(dersAd(ss[0].k))} sınavına</span></div><div class="hero-sag">🔥 ${zincir()}<span>gün zincir</span></div></div>`;
-      if (ss.length > 1) h += `<div class="hero-alt">${ss.slice(1).map((x) => `${esc(dersAd(x.k))} ${x.kal} g`).join(' · ')}</div>`;
-    }
-    h += `<p class="gunmsj">${esc(gunMesaji())}</p>`;
+    if (ss.length) h += `<div class="sinav-seridi">${ss.map((x) => `<span><b>${esc(dersAd(x.k))}</b> ${x.kal} gün</span>`).join('')}</div>`;
     if (!v) {
       h += `<div class="card bos"><h4>Bugün için plan yok</h4><p>Claude'a bugünün durumunu yaz. Gelen plan kodunu Geçmiş → Plan'a yapıştır.</p></div>`;
     } else {
@@ -399,8 +386,7 @@
       const zorunlu = dersB.filter((b) => !b.opsiyonel);
       const biten = zorunlu.filter((b) => b.durum === 'yapti' || b.durum === 'yarim').length;
       const oran = zorunlu.length ? Math.round((biten / zorunlu.length) * 100) : 0;
-      h += `<div class="gun-etiket"><span class="chip ${v.tip}">${v.tip === 'agir' ? 'Ağır gün' : v.tip === 'hafif' ? 'Hafif gün' : 'Gün'}</span>${v.yer ? `<span class="chip">${esc(v.yer)}</span>` : ''}<span class="chip ders">Ders ${biten}/${zorunlu.length}</span></div><div class="bar"><i style="width:${oran}%;background:var(--acc)"></i></div>`;
-      if (zorunlu.length && biten === zorunlu.length) h += `<div class="card tamam"><h4>Bugünün ders hedefi tamam 🎉</h4><p>Şimdi devredenlere veya yan hatlara bakabilirsin. Fazlası bonus.</p></div>`;
+      h += `<div class="gun-etiket"><span class="chip ${v.tip}">${v.tip === 'agir' ? 'Ağır gün' : v.tip === 'hafif' ? 'Hafif gün' : 'Gün'}</span>${v.yer ? `<span class="chip">${esc(v.yer)}</span>` : ''}<span class="chip ders">Ders bloğu ${biten}/${zorunlu.length}</span></div><div class="bar"><i style="width:${oran}%;background:var(--acc)"></i></div>`;
       const acik = v.bloklar.filter((b) => b.durum === 'yok' && !b.opsiyonel);
       let cur = v.bloklar.find((b) => b.durum === 'yok' && toDk(b.bas) <= dk && dk < toDk(b.bit));
       let ne = 'şimdi';
@@ -429,12 +415,12 @@
     const dv = devirler().filter((x) => x.kat === 'ders');
     const top = dv.reduce((s, x) => s + x.dk, 0);
     h += `<h3 class="bas">Yetişme listesi${dv.length ? ` · ${dv.length} iş · ${sa(top)}` : ''}</h3>`;
-    if (!dv.length) h += `<div class="card tamam"><h4>Borç yok ✨</h4><p>Hiçbir ders işi geride kalmadı.</p></div>`;
+    if (!dv.length) h += `<p class="ozet">Geride kalan ders işi yok.</p>`;
     else {
       const ilk = dv[0];
-      h += `<div class="card yetis"><span class="etiket">Bugün tek hedef</span><h4>${esc(ilk.baslik)}</h4><p class="neden">${ilk.yas} gün önceden kaldı · ${sa(ilk.dk)}. Günde 1 ek blok yeter, hepsini aynı güne yığma.</p><div class="dugmeler"><button class="d on" data-act="dv-yap" data-k="${esc(ilk.key)}">Bitirdim</button><button class="d" data-act="dv-vaz" data-k="${esc(ilk.key)}">Bırak</button></div></div>`;
+      h += `<div class="card yetis"><span class="etiket">Bugün tek hedef</span><h4>${esc(ilk.baslik)}</h4><p class="neden">${ilk.yas ? ilk.yas + ' gün önceden' : 'Bugünden'} kaldı · ${sa(ilk.dk)}. Günde 1 ek blok yeter, hepsini aynı güne yığma.</p><div class="dugmeler"><button class="d on" data-act="dv-yap" data-k="${esc(ilk.key)}">Bitirdim</button><button class="d" data-act="dv-vaz" data-k="${esc(ilk.key)}">Bırak</button></div></div>`;
       for (const x of dv.slice(1)) {
-        h += `<div class="satir devir-satir k-ders"><div class="sol"><span class="saat">${x.yas} gün önce · ${sa(x.dk)}${x.yarim ? ' · yarım kalmıştı' : ''}</span><span class="baslik">${esc(x.baslik)}</span></div><div class="mini"><button class="m act" data-act="dv-yap" data-k="${esc(x.key)}" aria-label="yaptım">✅</button><button class="m act" data-act="dv-vaz" data-k="${esc(x.key)}" aria-label="bırak">🗑</button></div></div>`;
+        h += `<div class="satir devir-satir k-ders"><div class="sol"><span class="saat">${x.yas ? x.yas + ' gün önce' : 'bugünden'} · ${sa(x.dk)}${x.yarim ? ' · yarım kalmıştı' : ''}</span><span class="baslik">${esc(x.baslik)}</span></div><div class="mini"><button class="m act" data-act="dv-yap" data-k="${esc(x.key)}" aria-label="yaptım">✅</button><button class="m act" data-act="dv-vaz" data-k="${esc(x.key)}" aria-label="bırak">🗑</button></div></div>`;
       }
       if (top > DEVIR_UYARI) h += `<div class="card uyari"><h4>Borç ${sa(top)} oldu</h4><p>8 saati geçti. Claude'a yaz, kapsamı birlikte kısalım.</p></div>`;
     }
@@ -464,17 +450,17 @@
     return h;
   }
 
-  function rYol() {
+  function rDersler() {
     const m = defter();
     const keys = Object.keys(st.dersler);
     const dv = devirler();
     const t = bugunIso();
     let h = '';
-    if (!keys.length) return `<div class="card bos"><h4>Yol haritası boş</h4><p>İlk plan kodu ders ve konu listelerini getirir. Geçmiş → Plan'dan yükle.</p></div>`;
+    if (!keys.length) return `<div class="card bos"><h4>Ders listesi boş</h4><p>İlk plan kodu ders ve konu listelerini getirir. Geçmiş & Plan → Plan yükle.</p></div>`;
     const tp = tempo();
     if (tp.var) {
       const iyi = tp.fark >= 0;
-      h += `<div class="card ${iyi ? 'tamam' : 'uyari'}"><span class="etiket">Genel tempo</span><h4>${iyi ? `Planın ${sa(tp.fark)} önündesin` : `Planın ${sa(-tp.fark)} gerisindesin`}</h4><p class="neden">Kalan toplam ${sa(tp.kalan)}. Sınavlara kadar günde ortalama ${sa(tp.gunluk)} çalışma gerekiyor.</p></div>`;
+      h += `<div class="card ${iyi ? '' : 'uyari'}"><span class="etiket">Genel durum</span><h4>${iyi ? `Planın ${sa(tp.fark)} önündesin` : `Planın ${sa(-tp.fark)} gerisindesin`}</h4><p class="neden">Kalan toplam ${sa(tp.kalan)}. Sınavlara kadar günde ortalama ${sa(tp.gunluk)} gerekiyor.</p></div>`;
     }
     const tekrar = [];
     for (const k of keys) for (const kn of st.dersler[k].konular) {
@@ -487,7 +473,7 @@
       h += `<h3 class="bas">Tekrar zamanı</h3>`;
       for (const { k, kn } of tekrar) h += `<div class="satir k-ders"><div class="sol"><span class="saat">${esc(dersAd(k))}</span><span class="baslik">${esc(kn.ad)}</span></div><button class="mini-btn" data-act="tekrar" data-k="${esc(k)}" data-kn="${esc(kn.id)}">Tekrar ettim</button></div>`;
     }
-    h += `<h3 class="bas">Dersler · neredeyim?</h3>`;
+    h += `<h3 class="bas">Dersler</h3>`;
     for (const k of keys) {
       const d = st.dersler[k];
       const yapilan = m[k] || 0;
@@ -500,11 +486,14 @@
       const dvK = dv.filter((x) => x.ders === k);
       const s = st.sinavlar && st.sinavlar[k];
       const kalG = s ? gunFark(t, s.tarih) : null;
+      const sirada = d.konular.find((x) => x.durum === 'devam') || d.konular.find((x) => x.durum === 'yok');
+      const gunluk = kalG && kalG > 1 ? Math.max(0, hedefDk - yapilan) / (kalG - 1) : null;
       let durum = '';
-      if (bk != null) { const f = yapilan - bk; durum = f >= 0 ? `<span class="iyi">${sa(f)} önde</span>` : `<span class="kotu">${sa(-f)} geride</span>`; }
+      if (bk != null) { const f = yapilan - bk; durum = f >= 0 ? `${sa(f)} önde` : `${sa(-f)} geride`; }
       h += `<div class="card"><button class="ders-bas" data-act="ders-ac" data-k="${esc(k)}"><span class="ad">${esc(d.ad)}</span><span class="sag">${kalG != null ? kalG + ' gün · ' : ''}${saOndalik(yapilan)}/${d.hedef || '?'} sa ${acikDers[k] ? '▴' : '▾'}</span></button>
         <div class="bar2"><i style="width:${oran}%"></i>${bOran != null ? `<u style="left:${bOran}%"></u>` : ''}</div>
-        <div class="ders-alt"><span class="chip">${bitti}/${d.konular.length} konu</span>${devam ? `<span class="chip ders">${devam} devam</span>` : ''}${durum ? `<span class="chip">${durum}</span>` : ''}${dvK.length ? `<span class="chip kirmizi">${dvK.length} borç · ${sa(dvK.reduce((x, y) => x + y.dk, 0))}</span>` : ''}</div>`;
+        <div class="ders-alt"><span class="chip">${bitti}/${d.konular.length} konu bitti</span>${devam ? `<span class="chip ders">${devam} devam</span>` : ''}${durum ? `<span class="chip">${durum}</span>` : ''}${dvK.length ? `<span class="chip kirmizi">${dvK.length} borç · ${sa(dvK.reduce((x, y) => x + y.dk, 0))}</span>` : ''}</div>
+        ${sirada ? `<p class="ozet">Sıradaki konu: <b>${esc(sirada.ad)}</b>${gunluk ? ` · sınava kadar günde ~${sa(gunluk)}` : ''}</p>` : ''}`;
       if (acikDers[k]) {
         for (const kn of d.konular) {
           const a = kn.tekrar || 0;
@@ -514,16 +503,29 @@
       }
       h += `</div>`;
     }
-    h += `<p class="ozet">Çubuktaki dikey çizgi, bugün olman gereken noktayı gösterir.</p>`;
+    h += `<p class="ozet">Çubuktaki dikey çizgi, bugün olman gereken noktadır. Konu durumuna dokunarak değiştirirsin: Başlanmadı, Devam, Bitti.</p>`;
+    return h;
+  }
 
-    // yan hatlar: ayrı
+  function rYan() {
+    const t = bugunIso();
     const hb = haftaBas(t);
     const sp = sporHafta().length;
-    h += `<h3 class="bas">Yan hatlar</h3><div class="card k-spor"><span class="etiket">Spor</span><div class="noktalar">${Array.from({ length: Math.max(SPOR_HEDEF, sp) }, (_, i) => `<span class="nokta ${i < sp ? 'dolu' : ''}"></span>`).join('')}</div><p class="ozet">${sp >= SPOR_HEDEF ? 'Bu haftanın hedefi tamam.' : `Bu hafta ${SPOR_HEDEF - sp} antrenman kaldı.`}</p></div>`;
+    const kalanGun = 7 - ((dateOf(t).getDay() + 6) % 7); // bugün dahil, pazar'a kadar
+    const eksik = Math.max(0, SPOR_HEDEF - sp);
+    let h = `<h3 class="bas">Spor</h3><div class="card k-spor"><div class="noktalar">${Array.from({ length: Math.max(SPOR_HEDEF, sp) }, (_, i) => `<span class="nokta ${i < sp ? 'dolu' : ''}"></span>`).join('')}</div>
+      <p class="ozet">${eksik === 0 ? 'Bu haftanın hedefi tamam.' : `Bu hafta ${eksik} antrenman kaldı, haftanın bitmesine ${kalanGun} gün var.${eksik >= kalanGun ? ' Her gün gitmen gerekiyor, yoksa hedef kaçar.' : ''}`}</p>`;
+    const sg = sporGunleri().reverse().slice(0, 8);
+    h += sg.map((d) => `<div class="liste-satir"><span>${esc(uzunTarih(d))}</span><span>${sa(gunDakika('spor')[d])}</span></div>`).join('');
+    h += `</div>`;
     const im = gunDakika('ingilizce');
-    const haftaIng = Object.keys(im).filter((d) => d >= hb).length;
-    h += `<div class="card k-ingilizce"><span class="etiket">İngilizce</span><div class="istat"><div><b>${haftaIng}</b><span>bu hafta gün</span></div><div><b>${ingSeri()}</b><span>gün seri</span></div><div><b>${sa(Object.values(im).reduce((x, y) => x + y, 0))}</b><span>toplam</span></div></div>`;
-    h += `<span class="ozet">Sık yaptığım hatalar</span>`;
+    const gunler = Object.keys(im).sort().reverse();
+    const haftaIng = gunler.filter((d) => d >= hb).length;
+    h += `<h3 class="bas">İngilizce</h3><div class="card k-ingilizce"><p class="ozet">Hedef: ikinci dönem proje ve sunumu. Her gün kısa konuşma, haftada yazı.</p>
+      <div class="istat"><div><b>${haftaIng}</b><span>bu hafta gün</span></div><div><b>${ingSeri()}</b><span>art arda gün</span></div><div><b>${sa(Object.values(im).reduce((x, y) => x + y, 0))}</b><span>toplam</span></div></div>`;
+    h += gunler.slice(0, 8).map((d) => `<div class="liste-satir"><span>${esc(kisaTarih(d))}</span><span>${sa(im[d])}</span></div>`).join('');
+    h += `</div><h3 class="bas">Sık yaptığım hatalar</h3><div class="card">`;
+    if (!st.hatalar.length) h += `<p class="ozet">Konuşma veya yazıdan sonra tekrar eden hatayı buraya yaz. Claude haftalık pratiği buna göre verir.</p>`;
     st.hatalar.forEach((x, i) => { h += `<div class="hata"><span>${esc(x.m)}</span><button data-act="hata-sil" data-i="${i}" aria-label="sil">✕</button></div>`; });
     h += `<input type="text" id="hata-m" placeholder="Tekrar eden hata ekle"><button class="ikinci" data-act="hata-ekle">Ekle</button></div>`;
     return h;
@@ -531,8 +533,9 @@
 
   function rGecmis() {
     const t = bugunIso();
-    let h = `<div class="seg">${[['gunler', 'Günler'], ['hafta', 'Hafta'], ['plan', 'Plan'], ['yedek', 'Yedek']].map(([k, a]) => `<button class="${gSek === k ? 'on' : ''}" data-act="gsek" data-k="${k}">${a}</button>`).join('')}</div>`;
+    let h = `<div class="seg">${[['gunler', 'Geçmiş'], ['yaklasan', 'Yaklaşan'], ['plan', 'Plan yükle'], ['yedek', 'Yedek']].map(([k, a]) => `<button class="${gSek === k ? 'on' : ''}" data-act="gsek" data-k="${k}">${a}</button>`).join('')}</div>`;
     if (gSek === 'gunler') {
+      h += `<button class="ikinci" data-act="hafta-kopya">Son 7 günü kopyala (Claude'a gönder)</button>`;
       const gunler = Object.keys(st.gecmis).sort().reverse();
       if (!gunler.length) h += `<div class="card bos"><h4>Henüz biten gün yok</h4><p>Gün bitince bloklar buraya kalıcı yazılır. Burada durumu sonradan düzeltebilirsin.</p></div>`;
       const dvKey = new Set(devirler().map((x) => x.key));
@@ -552,19 +555,13 @@
         }
         h += `</div>`;
       }
-    } else if (gSek === 'hafta') {
-      for (let i = 0; i < 7; i++) {
-        const d = gunEkle(t, -i);
-        const v = gunVeri(d);
-        const ek = st.ekstra.filter((e) => e.tarih === d);
-        h += `<div class="card hgun"><h4>${esc(uzunTarih(d))}${v && v.yer ? `<span class="chip">${esc(v.yer)}</span>` : ''}${d === t ? '<span class="chip ders">bugün</span>' : ''}</h4>`;
-        if (!v && !ek.length) h += `<div class="yok">Kayıt yok</div>`;
-        else {
-          h += `<ul>${(v ? v.bloklar : []).map((b) => `<li>${IKON[b.durum]} <span>${b.bas}</span>${esc(b.baslik)}</li>`).join('')}${ek.map((e) => `<li>➕ ${KAT[e.kat]} ${e.dk} dk${e.baslik ? ' · ' + esc(e.baslik) : ''}</li>`).join('')}</ul>`;
-        }
-        h += `</div>`;
+    } else if (gSek === 'yaklasan') {
+      const ilk = Object.keys(plan.gunler).filter((d) => d > t).sort();
+      if (!ilk.length) h += `<div class="card bos"><h4>Planlanmış gün yok</h4><p>Claude'dan plan kodu iste, Plan yükle'den yapıştır.</p></div>`;
+      for (const d of ilk) {
+        const g = plan.gunler[d];
+        h += `<div class="card hgun"><h4>${esc(uzunTarih(d))}${g.yer ? `<span class="chip">${esc(g.yer)}</span>` : ''}${g.tip ? `<span class="chip ${g.tip}">${g.tip === 'agir' ? 'Ağır' : 'Hafif'}</span>` : ''}</h4><ul>${g.bloklar.map((b) => `<li><span>${b.bas}</span>${esc(b.baslik)}${b.opsiyonel ? ' (opsiyonel)' : ''}</li>`).join('')}</ul></div>`;
       }
-      h += `<button class="kopya" data-act="hafta-kopya">Son 7 günü kopyala</button>`;
     } else if (gSek === 'plan') {
       h += `<div class="card"><h4>Plan kodu yükle</h4><p class="ozet">Claude'un verdiği kodu yapıştır. Geçmiş günler ve geçmiş kayıtlar silinmez, yalnızca bugün ve sonrası güncellenir.</p>
         <textarea id="kod" rows="8" placeholder="Plan kodunu buraya yapıştır" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
@@ -586,7 +583,7 @@
     $('#tarih').textContent = uzunTarih(bugunIso());
     $('#saat').textContent = pad(x.getHours()) + ':' + pad(x.getMinutes());
     let h = '';
-    if (tab === 'bugun') h = rBugun(); else if (tab === 'yol') h = rYol(); else h = rGecmis();
+    if (tab === 'bugun') h = rBugun(); else if (tab === 'dersler') h = rDersler(); else if (tab === 'yan') h = rYan(); else h = rGecmis();
     $('#ic').innerHTML = h;
     document.querySelectorAll('.odak-ekran').forEach((x) => x.remove());
     if (odak) {
@@ -617,7 +614,6 @@
       }
     }
     saveAll(); render();
-    if (!gecmisMi && log[d + '_' + id] === 'yapti') { konfeti(); }
   }
 
   document.addEventListener('click', async (e) => {
