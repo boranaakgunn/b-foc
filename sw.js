@@ -1,6 +1,6 @@
 // Ağ öncelikli: yeni dosyalar yüklenince uygulama kendini günceller, internet yoksa önbellekten açılır.
 // Kullanıcı verisi (plan, geçmiş, devirler) burada değil, sadece cihazın localStorage'ında durur.
-const CACHE = 'odak-v3';
+const CACHE = 'odak-v4';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png'];
 

@@ -44,6 +44,7 @@
   st.cozum = st.cozum || {};
   st.ekstra = st.ekstra || [];
   st.hatalar = st.hatalar || [];
+  st.sinavlar = st.sinavlar || {};
   let persistDurumu = '';
 
   const saveAll = () => { kaydet(K_PLAN, plan); kaydet(K_LOG, log); kaydet(K_ST, st); };
@@ -177,7 +178,9 @@
   }
   function normalize(o) {
     if (!o || typeof o !== 'object') throw new Error('Plan kodu bir nesne olmalı.');
-    const out = { dersler: {}, gunler: {} };
+    const out = { dersler: {}, gunler: {}, sinavlar: {}, baslangic: null };
+    if (o.baslangic && rxTarih.test(o.baslangic)) out.baslangic = o.baslangic;
+    if (o.sinavlar && typeof o.sinavlar === 'object') for (const [k, v] of Object.entries(o.sinavlar)) { const d = typeof v === 'string' ? v : v && v.tarih; if (!rxTarih.test(d || '')) throw new Error(`sinavlar.${k}: tarih YYYY-AA-GG olmalı.`); out.sinavlar[String(k).toLowerCase()] = { tarih: d }; }
     if (o.dersler != null) {
       if (typeof o.dersler !== 'object') throw new Error('"dersler" bir nesne olmalı.');
       for (const [k, v] of Object.entries(o.dersler)) {
@@ -196,7 +199,7 @@
       }
     }
     const g = o.gunler;
-    if (!g || typeof g !== 'object' || !Object.keys(g).length) { if (!Object.keys(out.dersler).length) throw new Error('"gunler" veya "dersler" bulunamadı.'); return out; }
+    if (!g || typeof g !== 'object' || !Object.keys(g).length) { if (!Object.keys(out.dersler).length && !Object.keys(out.sinavlar).length) throw new Error('"gunler" veya "dersler" bulunamadı.'); return out; }
     for (const [d, v] of Object.entries(g)) {
       if (!rxTarih.test(d) || isNaN(dateOf(d))) throw new Error(`Geçersiz tarih: ${d}`);
       if (!v || !Array.isArray(v.bloklar) || !v.bloklar.length) throw new Error(`${d}: bloklar boş.`);
@@ -224,6 +227,8 @@
     const n = normalize(parseKod(txt));
     const t = bugunIso();
     let gun = 0, blok = 0, atlanan = 0, konuYeni = 0;
+    Object.assign(st.sinavlar, n.sinavlar);
+    if (n.baslangic) st.baslangic = n.baslangic;
     for (const [k, v] of Object.entries(n.dersler)) {
       const cur = st.dersler[k] || (st.dersler[k] = { ad: k.toUpperCase(), hedef: 0, konular: [] });
       if (v.ad) cur.ad = v.ad;
@@ -319,17 +324,83 @@
   const acikGun = {};
   let mesaj = { yer: '', t: '', m: '' };
 
+  const MESAJ = ['Bir blok, bir adım.', 'Karar verme, sadece uygula.', 'Plan seni düşünüyor, sen sadece yap.', 'Küçük adımlar sınavı kazandırır.', 'Telefon kapalı, kafa açık.', 'Başlamak işin yarısı.', 'Dünü yakala, bugünü kaçırma.'];
+  const gunMesaji = () => MESAJ[dateOf(bugunIso()).getDate() % MESAJ.length];
+  let odak = null; // {d,id}
+  let wake = null;
+
+  function sinavlar() {
+    const t = bugunIso();
+    return Object.entries(st.sinavlar || {}).map(([k, v]) => ({ k, d: v.tarih, kal: gunFark(t, v.tarih) })).filter((x) => x.kal >= 0).sort((a, b) => a.kal - b.kal);
+  }
+  function beklenen(k) {
+    const s = st.sinavlar && st.sinavlar[k], d = st.dersler[k];
+    if (!s || !d || !d.hedef || !st.baslangic) return null;
+    const tot = Math.max(1, gunFark(st.baslangic, s.tarih) - 1);
+    const el = Math.min(tot, Math.max(0, gunFark(st.baslangic, bugunIso())));
+    return (d.hedef * 60 * el) / tot;
+  }
+  function tempo() {
+    const m = defter();
+    let fark = 0, var_ = false, kalan = 0;
+    for (const k of Object.keys(st.dersler)) {
+      const b = beklenen(k);
+      kalan += Math.max(0, (st.dersler[k].hedef || 0) * 60 - (m[k] || 0));
+      if (b != null) { fark += (m[k] || 0) - b; var_ = true; }
+    }
+    const ss = sinavlar();
+    const son = ss.length ? ss[ss.length - 1].kal - 1 : 0;
+    return { fark, var: var_, gunluk: son > 0 ? kalan / son : 0, kalan };
+  }
+  function zincir() {
+    let t = bugunIso(), n = 0;
+    const var1 = (d) => { const v = gunVeri(d); return v && v.bloklar.some((b) => b.kat === 'ders' && (b.durum === 'yapti' || b.durum === 'yarim')); };
+    if (!var1(t)) t = gunEkle(t, -1);
+    while (var1(t)) { n++; t = gunEkle(t, -1); }
+    return n;
+  }
+  function konfeti() {
+    const w = document.createElement('div'); w.className = 'konfeti';
+    const renk = ['#2dd4bf', '#60a5fa', '#c084fc', '#fbbf24', '#4ade80', '#fb923c'];
+    for (let i = 0; i < 28; i++) {
+      const s = document.createElement('i');
+      s.style.left = Math.random() * 100 + '%'; s.style.background = renk[i % renk.length];
+      s.style.animationDelay = Math.random() * 0.4 + 's'; s.style.animationDuration = 1.2 + Math.random() * 0.8 + 's';
+      w.appendChild(s);
+    }
+    document.body.appendChild(w); setTimeout(() => w.remove(), 2400);
+  }
+  function blokDetay(d, b) {
+    let h = '';
+    if (b.detay) h += `<p>${esc(b.detay)}</p>`;
+    if (b.neden) h += `<p class="neden">Neden: ${esc(b.neden)}</p>`;
+    return h;
+  }
+  function blokTam(d, b) { const g = plan.gunler[d]; const x = g && g.bloklar.find((y) => String(y.id) === String(b.id)); return x || b; }
+  const mini = (act, d, b) => `<div class="mini">${[['yapti', '✅'], ['yarim', '🟡'], ['yapamadi', '❌']].map(([x, ik]) => `<button class="m ${b.durum === x ? 'on' : ''}" data-act="${act}" data-d="${d}" data-id="${esc(b.id)}" data-v="${x}" aria-label="${x}">${ik}</button>`).join('')}</div>`;
+
   function rBugun() {
     const t = bugunIso();
     const v = gunVeri(t);
     const now = new Date();
     const dk = now.getHours() * 60 + now.getMinutes();
     let h = '';
+    const ss = sinavlar();
+    if (ss.length) {
+      h += `<div class="hero"><div class="hero-sayi">${ss[0].kal}</div><div class="hero-yazi"><b>gün kaldı</b><span>${esc(dersAd(ss[0].k))} sınavına</span></div><div class="hero-sag">🔥 ${zincir()}<span>gün zincir</span></div></div>`;
+      if (ss.length > 1) h += `<div class="hero-alt">${ss.slice(1).map((x) => `${esc(dersAd(x.k))} ${x.kal} g`).join(' · ')}</div>`;
+    }
+    h += `<p class="gunmsj">${esc(gunMesaji())}</p>`;
     if (!v) {
       h += `<div class="card bos"><h4>Bugün için plan yok</h4><p>Claude'a bugünün durumunu yaz. Gelen plan kodunu Geçmiş → Plan'a yapıştır.</p></div>`;
     } else {
-      const yapilan = v.bloklar.filter((b) => b.durum === 'yapti' || b.durum === 'yarim').length;
-      h += `<div class="gun-etiket"><span class="chip ${v.tip}">${v.tip === 'agir' ? 'Ağır gün' : v.tip === 'hafif' ? 'Hafif gün' : 'Gün'}</span>${v.yer ? `<span class="chip">${esc(v.yer)}</span>` : ''}<span class="chip">${yapilan}/${v.bloklar.length} blok</span></div>`;
+      const dersB = v.bloklar.filter((b) => b.kat === 'ders');
+      const yanB = v.bloklar.filter((b) => b.kat !== 'ders');
+      const zorunlu = dersB.filter((b) => !b.opsiyonel);
+      const biten = zorunlu.filter((b) => b.durum === 'yapti' || b.durum === 'yarim').length;
+      const oran = zorunlu.length ? Math.round((biten / zorunlu.length) * 100) : 0;
+      h += `<div class="gun-etiket"><span class="chip ${v.tip}">${v.tip === 'agir' ? 'Ağır gün' : v.tip === 'hafif' ? 'Hafif gün' : 'Gün'}</span>${v.yer ? `<span class="chip">${esc(v.yer)}</span>` : ''}<span class="chip ders">Ders ${biten}/${zorunlu.length}</span></div><div class="bar"><i style="width:${oran}%;background:var(--acc)"></i></div>`;
+      if (zorunlu.length && biten === zorunlu.length) h += `<div class="card tamam"><h4>Bugünün ders hedefi tamam 🎉</h4><p>Şimdi devredenlere veya yan hatlara bakabilirsin. Fazlası bonus.</p></div>`;
       const acik = v.bloklar.filter((b) => b.durum === 'yok' && !b.opsiyonel);
       let cur = v.bloklar.find((b) => b.durum === 'yok' && toDk(b.bas) <= dk && dk < toDk(b.bit));
       let ne = 'şimdi';
@@ -341,30 +412,45 @@
         h += `<div class="card blok k-${cur.kat}"><div class="ust"><span class="etiket">${ne === 'şimdi' ? 'Şimdi' : ne === 'sıradaki' ? 'Sıradaki' : 'Süresi geçti'} · ${KAT[cur.kat]}${cur.ders ? ' · ' + esc(dersAd(cur.ders)) : ''}</span><span class="saatler">${cur.bas}-${cur.bit}</span></div>
           <h2>${esc(cur.baslik)}</h2><div class="sayac">${sayac}</div>
           ${blokDetay(t, blokTam(t, cur))}
+          ${ne === 'şimdi' ? `<button class="odakbtn" data-act="odak" data-d="${t}" data-id="${esc(cur.id)}">⏱ Odak modu</button>` : ''}
           <div class="dugmeler">${['yapti', 'yarim', 'yapamadi'].map((x) => `<button class="d ${cur.durum === x ? 'on' : ''}" data-act="isaret" data-d="${t}" data-id="${esc(cur.id)}" data-v="${x}">${{ yapti: 'Yaptım', yarim: 'Yarım', yapamadi: 'Yapamadım' }[x]}</button>`).join('')}</div></div>`;
       } else {
         h += `<div class="card bos"><h4>Bugünkü bloklar tamam</h4><p>Kalan iş yok. Devredenlere bak veya gün özetini Claude'a gönder.</p></div>`;
       }
-      h += `<h3 class="bas">Bugünün blokları</h3>`;
-      for (const b of v.bloklar) {
+      h += `<h3 class="bas">Ders hattı</h3>`;
+      if (!dersB.length) h += `<p class="ozet">Bugün ders bloğu yok.</p>`;
+      for (const b of dersB) {
         const simdi = cur && cur.id === b.id && ne === 'şimdi';
         const gecti = b.durum === 'yok' && toDk(b.bit) <= dk;
-        h += `<div class="satir k-${b.kat} ${simdi ? 'simdi' : ''} ${b.durum !== 'yok' ? 'gecti' : ''}"><div class="sol"><span class="saat">${b.bas}-${b.bit}${b.opsiyonel ? ' · opsiyonel' : ''}${gecti ? ' · ⏳' : ''}</span><span class="baslik">${esc(b.baslik)}</span>${b.devir ? `<span class="not">devir işi</span>` : ''}</div>
-          <div class="mini">${[['yapti', '✅'], ['yarim', '🟡'], ['yapamadi', '❌']].map(([x, ik]) => `<button class="m ${b.durum === x ? 'on' : ''}" data-act="isaret" data-d="${t}" data-id="${esc(b.id)}" data-v="${x}" aria-label="${x}">${ik}</button>`).join('')}</div></div>`;
+        h += `<div class="satir k-ders ${simdi ? 'simdi' : ''} ${b.durum !== 'yok' ? 'gecti' : ''}"><div class="sol"><span class="saat">${b.bas}-${b.bit}${b.opsiyonel ? ' · opsiyonel' : ''}${gecti ? ' · ⏳' : ''}</span><span class="baslik">${esc(b.baslik)}</span>${b.devir ? `<span class="not">devir işi</span>` : ''}</div>${mini('isaret', t, b)}</div>`;
       }
     }
-    // devredenler
-    const dv = devirler();
+    // yetişme
+    const dv = devirler().filter((x) => x.kat === 'ders');
     const top = dv.reduce((s, x) => s + x.dk, 0);
-    h += `<h3 class="bas">Devredenler${dv.length ? ` · ${dv.length} iş · ${sa(top)}` : ''}</h3>`;
-    if (top > DEVIR_UYARI) h += `<div class="card uyari"><h4>Devir ${sa(top)} oldu</h4><p>8 saati geçti. Claude'a yaz, kapsamı birlikte kısalım. Yığılmaya izin verme.</p></div>`;
-    if (!dv.length) h += `<p class="ozet">Devreden iş yok.</p>`;
-    for (const x of dv) {
-      h += `<div class="satir devir-satir k-${x.kat}"><div class="sol"><span class="saat">${x.yas} gün önce · ${sa(x.dk)}${x.yarim ? ' · yarım kalmıştı' : ''}</span><span class="baslik">${esc(x.baslik)}</span></div>
-        <div class="mini"><button class="m act" data-act="dv-yap" data-k="${esc(x.key)}" aria-label="yaptım">✅</button><button class="m act" data-act="dv-vaz" data-k="${esc(x.key)}" aria-label="bırak">🗑</button></div></div>`;
+    h += `<h3 class="bas">Yetişme listesi${dv.length ? ` · ${dv.length} iş · ${sa(top)}` : ''}</h3>`;
+    if (!dv.length) h += `<div class="card tamam"><h4>Borç yok ✨</h4><p>Hiçbir ders işi geride kalmadı.</p></div>`;
+    else {
+      const ilk = dv[0];
+      h += `<div class="card yetis"><span class="etiket">Bugün tek hedef</span><h4>${esc(ilk.baslik)}</h4><p class="neden">${ilk.yas} gün önceden kaldı · ${sa(ilk.dk)}. Günde 1 ek blok yeter, hepsini aynı güne yığma.</p><div class="dugmeler"><button class="d on" data-act="dv-yap" data-k="${esc(ilk.key)}">Bitirdim</button><button class="d" data-act="dv-vaz" data-k="${esc(ilk.key)}">Bırak</button></div></div>`;
+      for (const x of dv.slice(1)) {
+        h += `<div class="satir devir-satir k-ders"><div class="sol"><span class="saat">${x.yas} gün önce · ${sa(x.dk)}${x.yarim ? ' · yarım kalmıştı' : ''}</span><span class="baslik">${esc(x.baslik)}</span></div><div class="mini"><button class="m act" data-act="dv-yap" data-k="${esc(x.key)}" aria-label="yaptım">✅</button><button class="m act" data-act="dv-vaz" data-k="${esc(x.key)}" aria-label="bırak">🗑</button></div></div>`;
+      }
+      if (top > DEVIR_UYARI) h += `<div class="card uyari"><h4>Borç ${sa(top)} oldu</h4><p>8 saati geçti. Claude'a yaz, kapsamı birlikte kısalım.</p></div>`;
+    }
+    // yan hatlar
+    if (v) {
+      const yanB = v.bloklar.filter((b) => b.kat !== 'ders');
+      const ing = devirler().filter((x) => x.kat === 'ingilizce');
+      if (yanB.length || ing.length) {
+        h += `<h3 class="bas">Yan hatlar</h3><div class="yan">`;
+        for (const b of yanB) h += `<div class="yan-satir k-${b.kat}"><div class="sol"><span class="saat">${b.bas}-${b.bit} · ${KAT[b.kat]}</span><span class="baslik">${esc(b.baslik)}</span></div>${mini('isaret', t, b)}</div>`;
+        if (ing.length) h += `<div class="yan-satir k-ingilizce"><div class="sol"><span class="saat">İngilizce borcu</span><span class="baslik">${esc(ing[0].baslik)}</span></div><div class="mini"><button class="m act" data-act="dv-yap" data-k="${esc(ing[0].key)}">✅</button></div></div>`;
+        h += `</div>`;
+      }
     }
     h += `<h3 class="bas">Ek çalışma</h3>`;
-    if (!ekAcik) h += `<button class="ikinci" data-act="ek-ac">+ Ek çalışma ekle</button>`;
+    if (!ekAcik) h += `<button class="ikinci" data-act="ek-ac">+ Planda olmayan bir şey yaptım</button>`;
     else {
       const dk_ = Object.keys(st.dersler);
       h += `<div class="card"><h4>Planda olmayan çalışma</h4>
@@ -377,23 +463,19 @@
     h += `<button class="kopya" data-act="gun-kopya">Günü kopyala (Claude'a gönder)</button>`;
     return h;
   }
-  function blokDetay(d, b) {
-    let h = '';
-    if (b.detay) h += `<p>${esc(b.detay)}</p>`;
-    if (b.neden) h += `<p class="neden">Neden: ${esc(b.neden)}</p>`;
-    return h;
-  }
-  // Şimdi kartı için detay planda durur; gunVeri'de olmadığından plandan al
-  function blokTam(d, b) { const g = plan.gunler[d]; const x = g && g.bloklar.find((y) => String(y.id) === String(b.id)); return x || b; }
 
-  function rDersler() {
+  function rYol() {
     const m = defter();
     const keys = Object.keys(st.dersler);
     const dv = devirler();
     const t = bugunIso();
     let h = '';
-    if (!keys.length) return `<div class="card bos"><h4>Dersler henüz yüklenmedi</h4><p>İlk plan kodu ders ve konu listelerini getirir. Geçmiş → Plan'dan yükle.</p></div>`;
-    // tekrar zamanı
+    if (!keys.length) return `<div class="card bos"><h4>Yol haritası boş</h4><p>İlk plan kodu ders ve konu listelerini getirir. Geçmiş → Plan'dan yükle.</p></div>`;
+    const tp = tempo();
+    if (tp.var) {
+      const iyi = tp.fark >= 0;
+      h += `<div class="card ${iyi ? 'tamam' : 'uyari'}"><span class="etiket">Genel tempo</span><h4>${iyi ? `Planın ${sa(tp.fark)} önündesin` : `Planın ${sa(-tp.fark)} gerisindesin`}</h4><p class="neden">Kalan toplam ${sa(tp.kalan)}. Sınavlara kadar günde ortalama ${sa(tp.gunluk)} çalışma gerekiyor.</p></div>`;
+    }
     const tekrar = [];
     for (const k of keys) for (const kn of st.dersler[k].konular) {
       if (kn.durum !== 'bitti' || !kn.bitti) continue;
@@ -405,18 +487,24 @@
       h += `<h3 class="bas">Tekrar zamanı</h3>`;
       for (const { k, kn } of tekrar) h += `<div class="satir k-ders"><div class="sol"><span class="saat">${esc(dersAd(k))}</span><span class="baslik">${esc(kn.ad)}</span></div><button class="mini-btn" data-act="tekrar" data-k="${esc(k)}" data-kn="${esc(kn.id)}">Tekrar ettim</button></div>`;
     }
-    h += `<h3 class="bas">Dersler</h3>`;
+    h += `<h3 class="bas">Dersler · neredeyim?</h3>`;
     for (const k of keys) {
       const d = st.dersler[k];
       const yapilan = m[k] || 0;
       const hedefDk = (d.hedef || 0) * 60;
       const oran = hedefDk ? Math.min(100, Math.round((yapilan / hedefDk) * 100)) : 0;
+      const bk = beklenen(k);
+      const bOran = bk != null && hedefDk ? Math.min(100, Math.round((bk / hedefDk) * 100)) : null;
       const bitti = d.konular.filter((x) => x.durum === 'bitti').length;
       const devam = d.konular.filter((x) => x.durum === 'devam').length;
       const dvK = dv.filter((x) => x.ders === k);
-      h += `<div class="card"><button class="ders-bas" data-act="ders-ac" data-k="${esc(k)}"><span class="ad">${esc(d.ad)}</span><span class="sag">${saOndalik(yapilan)} / ${d.hedef || '?'} sa ${acikDers[k] ? '▴' : '▾'}</span></button>
-        <div class="bar b-ders"><i style="width:${oran}%"></i></div>
-        <div class="ders-alt"><span class="chip">${bitti}/${d.konular.length} konu bitti</span>${devam ? `<span class="chip ders">${devam} devam</span>` : ''}${dvK.length ? `<span class="chip kirmizi">${dvK.length} devir · ${sa(dvK.reduce((s, x) => s + x.dk, 0))}</span>` : ''}</div>`;
+      const s = st.sinavlar && st.sinavlar[k];
+      const kalG = s ? gunFark(t, s.tarih) : null;
+      let durum = '';
+      if (bk != null) { const f = yapilan - bk; durum = f >= 0 ? `<span class="iyi">${sa(f)} önde</span>` : `<span class="kotu">${sa(-f)} geride</span>`; }
+      h += `<div class="card"><button class="ders-bas" data-act="ders-ac" data-k="${esc(k)}"><span class="ad">${esc(d.ad)}</span><span class="sag">${kalG != null ? kalG + ' gün · ' : ''}${saOndalik(yapilan)}/${d.hedef || '?'} sa ${acikDers[k] ? '▴' : '▾'}</span></button>
+        <div class="bar2"><i style="width:${oran}%"></i>${bOran != null ? `<u style="left:${bOran}%"></u>` : ''}</div>
+        <div class="ders-alt"><span class="chip">${bitti}/${d.konular.length} konu</span>${devam ? `<span class="chip ders">${devam} devam</span>` : ''}${durum ? `<span class="chip">${durum}</span>` : ''}${dvK.length ? `<span class="chip kirmizi">${dvK.length} borç · ${sa(dvK.reduce((x, y) => x + y.dk, 0))}</span>` : ''}</div>`;
       if (acikDers[k]) {
         for (const kn of d.konular) {
           const a = kn.tekrar || 0;
@@ -426,38 +514,18 @@
       }
       h += `</div>`;
     }
-    return h;
-  }
+    h += `<p class="ozet">Çubuktaki dikey çizgi, bugün olman gereken noktayı gösterir.</p>`;
 
-  function rIngilizce() {
-    const hb = haftaBas(bugunIso());
-    const m = gunDakika('ingilizce');
-    const gunler = Object.keys(m).sort().reverse();
-    const hafta = gunler.filter((d) => d >= hb);
-    const toplam = Object.values(m).reduce((s, x) => s + x, 0);
-    let h = `<div class="card"><h4>İngilizce</h4><p class="ozet">Hedef: ikinci dönem proje ve sunumu. Her gün kısa konuşma, haftada yazı.</p>
-      <div class="istat"><div><b>${hafta.length}</b><span>bu hafta gün</span></div><div><b>${ingSeri()}</b><span>gün seri</span></div><div><b>${sa(toplam)}</b><span>toplam</span></div></div></div>`;
-    const ing = devirler().filter((x) => x.kat === 'ingilizce');
-    if (ing.length) h += `<div class="card uyari"><h4>1 günlük borç var</h4><p>${esc(ing[0].baslik)}. Bugün 1 ek blok yeter, daha fazlası biriktirilmez.</p></div>`;
-    h += `<h3 class="bas">Oturumlar</h3>`;
-    if (!gunler.length) h += `<p class="ozet">Henüz kayıtlı oturum yok.</p>`;
-    h += `<div class="card">` + gunler.slice(0, 14).map((d) => `<div class="liste-satir"><span>${esc(kisaTarih(d))}</span><span>${sa(m[d])}</span></div>`).join('') + `</div>`;
-    h += `<h3 class="bas">Sık yaptığım hatalar</h3><div class="card">`;
-    if (!st.hatalar.length) h += `<p class="ozet">Konuşma veya yazı sonrası tekrar eden hatayı buraya yaz. Claude her hafta bunlara göre pratik verir.</p>`;
+    // yan hatlar: ayrı
+    const hb = haftaBas(t);
+    const sp = sporHafta().length;
+    h += `<h3 class="bas">Yan hatlar</h3><div class="card k-spor"><span class="etiket">Spor</span><div class="noktalar">${Array.from({ length: Math.max(SPOR_HEDEF, sp) }, (_, i) => `<span class="nokta ${i < sp ? 'dolu' : ''}"></span>`).join('')}</div><p class="ozet">${sp >= SPOR_HEDEF ? 'Bu haftanın hedefi tamam.' : `Bu hafta ${SPOR_HEDEF - sp} antrenman kaldı.`}</p></div>`;
+    const im = gunDakika('ingilizce');
+    const haftaIng = Object.keys(im).filter((d) => d >= hb).length;
+    h += `<div class="card k-ingilizce"><span class="etiket">İngilizce</span><div class="istat"><div><b>${haftaIng}</b><span>bu hafta gün</span></div><div><b>${ingSeri()}</b><span>gün seri</span></div><div><b>${sa(Object.values(im).reduce((x, y) => x + y, 0))}</b><span>toplam</span></div></div>`;
+    h += `<span class="ozet">Sık yaptığım hatalar</span>`;
     st.hatalar.forEach((x, i) => { h += `<div class="hata"><span>${esc(x.m)}</span><button data-act="hata-sil" data-i="${i}" aria-label="sil">✕</button></div>`; });
-    h += `<input type="text" id="hata-m" placeholder="Örn: 'depend of' yerine 'depend on'"><button class="ikinci" data-act="hata-ekle">Ekle</button></div>`;
-    return h;
-  }
-
-  function rSpor() {
-    const hafta = sporHafta();
-    const n = hafta.length;
-    const gunler = sporGunleri().reverse();
-    let h = `<div class="card"><h4>Bu hafta</h4><div class="noktalar">${Array.from({ length: Math.max(SPOR_HEDEF, n) }, (_, i) => `<span class="nokta ${i < n ? 'dolu' : ''}"></span>`).join('')}</div>
-      <p class="ozet">${n >= SPOR_HEDEF ? 'Haftalık hedef tamam.' : `${SPOR_HEDEF - n} antrenman kaldı. Kaçırırsan hafta içinde telafi edilir, ertesi güne yığılmaz.`}</p></div>`;
-    h += `<h3 class="bas">Antrenman geçmişi</h3><div class="card">`;
-    if (!gunler.length) h += `<p class="ozet">Henüz kayıt yok.</p>`;
-    h += gunler.slice(0, 20).map((d) => `<div class="liste-satir"><span>${esc(uzunTarih(d))}</span><span>${sa(gunDakika('spor')[d])}</span></div>`).join('') + `</div>`;
+    h += `<input type="text" id="hata-m" placeholder="Tekrar eden hata ekle"><button class="ikinci" data-act="hata-ekle">Ekle</button></div>`;
     return h;
   }
 
@@ -518,13 +586,20 @@
     $('#tarih').textContent = uzunTarih(bugunIso());
     $('#saat').textContent = pad(x.getHours()) + ':' + pad(x.getMinutes());
     let h = '';
-    if (tab === 'bugun') h = rBugun(); else if (tab === 'dersler') h = rDersler(); else if (tab === 'ingilizce') h = rIngilizce(); else if (tab === 'spor') h = rSpor(); else h = rGecmis();
+    if (tab === 'bugun') h = rBugun(); else if (tab === 'yol') h = rYol(); else h = rGecmis();
     $('#ic').innerHTML = h;
+    document.querySelectorAll('.odak-ekran').forEach((x) => x.remove());
+    if (odak) {
+      const g = plan.gunler[odak.d]; const b = g && g.bloklar.find((y) => String(y.id) === odak.id);
+      if (b) { const o = document.createElement('div'); o.className = 'odak-ekran'; o.innerHTML = `<span class="etiket">${esc(KAT[b.kat])}${b.ders ? ' · ' + esc(dersAd(b.ders)) : ''}</span><h1>${esc(b.baslik)}</h1><div id="od-sayac" class="od-sayac"></div><p>${esc(b.detay || '')}</p><div class="dugmeler"><button class="d" data-act="odak-cik">Çık</button><button class="d on" data-act="isaret" data-d="${odak.d}" data-id="${esc(b.id)}" data-v="yapti">Bitirdim</button></div>`; document.body.appendChild(o); odakSayac(); }
+      else odak = null;
+    }
     document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   }
 
   // ---------- olaylar ----------
   function isaretle(d, id, v, gecmisMi) {
+    if (odak && odak.id === id && odak.d === d) { odak = null; try { if (wake) wake.release(); } catch (e) { /* yok */ } wake = null; }
     if (gecmisMi) {
       const b = st.gecmis[d].bloklar.find((y) => y.id === id);
       if (!b) return;
@@ -542,6 +617,7 @@
       }
     }
     saveAll(); render();
+    if (!gecmisMi && log[d + '_' + id] === 'yapti') { konfeti(); }
   }
 
   document.addEventListener('click', async (e) => {
@@ -549,6 +625,8 @@
     if (el) {
       const a = el.dataset.act;
       if (a === 'isaret') isaretle(el.dataset.d, el.dataset.id, el.dataset.v, false);
+      else if (a === 'odak') { odak = { d: el.dataset.d, id: el.dataset.id }; try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => { wake = w; }).catch(() => {}); } catch (err) { /* yok */ } render(); }
+      else if (a === 'odak-cik') { odak = null; try { if (wake) wake.release(); } catch (err) { /* yok */ } wake = null; render(); }
       else if (a === 'g-isaret') isaretle(el.dataset.d, el.dataset.id, el.dataset.v, true);
       else if (a === 'dv-yap') {
         const x = devirler().find((y) => y.key === el.dataset.k);
@@ -604,7 +682,7 @@
           if (!o || o.app !== 'odak' || !o.st || !o.plan) throw new Error('Bu bir Odak yedeği değil.');
           if (!confirm('Mevcut tüm veri yedektekiyle DEĞİŞTİRİLECEK. Devam?')) return;
           plan = o.plan; log = o.log || {}; st = o.st;
-          st.dersler = st.dersler || {}; st.gecmis = st.gecmis || {}; st.cozum = st.cozum || {}; st.ekstra = st.ekstra || []; st.hatalar = st.hatalar || [];
+          st.dersler = st.dersler || {}; st.gecmis = st.gecmis || {}; st.cozum = st.cozum || {}; st.ekstra = st.ekstra || []; st.hatalar = st.hatalar || []; st.sinavlar = st.sinavlar || {};
           saveAll(); gunleriKapat(); mesaj = { yer: 'yedek', t: 'ok', m: 'Yedek yüklendi.' };
         } catch (err) { mesaj = { yer: 'yedek', t: 'err', m: 'Yüklenemedi: ' + err.message }; }
         render();
@@ -615,12 +693,20 @@
     if (tb) { tab = tb.dataset.tab; window.scrollTo(0, 0); render(); }
   });
 
+  function odakSayac() {
+    if (!odak) return;
+    const g = plan.gunler[odak.d]; const b = g && g.bloklar.find((y) => String(y.id) === odak.id); const el = $('#od-sayac');
+    if (!b || !el) return;
+    const x = new Date(); const kal = toDk(b.bit) * 60 - (x.getHours() * 3600 + x.getMinutes() * 60 + x.getSeconds());
+    el.textContent = kal > 0 ? `${pad(Math.floor(kal / 60))}:${pad(kal % 60)}` : 'Süre doldu';
+  }
   function odakta() { const a = document.activeElement; return a && /^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName); }
   setInterval(() => {
     const x = new Date();
     $('#saat').textContent = pad(x.getHours()) + ':' + pad(x.getMinutes());
+    odakSayac();
   }, 1000);
-  setInterval(() => { gunleriKapat(); if (!odakta() && (tab === 'bugun' || tab === 'ingilizce')) render(); }, 30000);
+  setInterval(() => { gunleriKapat(); if (!odakta() && tab === 'bugun') render(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { gunleriKapat(); if (!odakta()) render(); } });
 
   // Başlat
